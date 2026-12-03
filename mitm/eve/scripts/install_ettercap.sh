@@ -9,8 +9,6 @@
 # slow enough to make that script look frozen.
 #
 # Usage:  sudo ./install_ettercap.sh
-#
-# Safe to re-run: it wipes and rebuilds its own source trees each time.
 
 if [ "$(id -u)" -ne 0 ]; then
 	echo "Please run this as root (sudo ./install_ettercap.sh)."
@@ -55,11 +53,6 @@ do
 done
 
 # --- 3. Build legacy PCRE1 from source, if needed --------------------------
-# Ettercap's core filter engine (src/ec_filter.c) calls the classic
-# PCRE1 API (pcre_compile/pcre_free/pcre_study) unconditionally, not
-# PCRE2. This Ubuntu release dropped the libpcre3-dev package with no
-# replacement, so build PCRE 8.45 (the final PCRE1 release) from
-# source. Skipped entirely if pcre.h is already present.
 if [ ! -f /usr/local/include/pcre.h ] && [ ! -f /usr/include/pcre.h ]; then
 	log ""
 	log ">>> libpcre3-dev unavailable via apt; building PCRE 8.45 from source..."
@@ -127,15 +120,11 @@ if [ $ETTERCAP_OK -eq 1 ]; then
 	pushd "$ETTERCAP_SRC/build" > /dev/null
 
 	log ">>> Configuring (cmake)..."
-	# -DENABLE_GTK=Off -DENABLE_CURSES=On : text/curses UI only, same
-	#   as the ettercap-text-only package this replaces.
-	# -DENABLE_GEOIP=Off : this lab doesn't need geolocation, and it
-	#   avoids pulling in libmaxminddb-dev as another build dependency.
 	if ! cmake -DENABLE_GTK=Off -DENABLE_CURSES=On -DENABLE_GEOIP=Off .. >> "$LOG" 2>&1; then
 		log "ERROR: ettercap cmake configure failed - see $LOG"
 		ETTERCAP_OK=0
 	else
-		log ">>> Building (this is the slow part - can take 10+ minutes)..."
+		log ">>> Building (this is the \"slow\" step)..."
 		if ! make -j"$(nproc)" >> "$LOG" 2>&1; then
 			log "ERROR: ettercap make failed - see $LOG"
 			ETTERCAP_OK=0
@@ -153,12 +142,6 @@ if [ $ETTERCAP_OK -eq 1 ]; then
 fi
 
 # --- 5. Fix the etter.conf path and set a usable connection_buffer --------
-# make install (default /usr/local prefix) installs etter.conf to
-# /usr/local/etc/ettercap/etter.conf - NOT /etc/ettercap/etter.conf,
-# which is where every generic ettercap tutorial (and the lab manual
-# itself) tells you to edit it. Symlink the standard path to the real
-# one so that guidance just works. Confirmed via:
-#   strace -f -e trace=openat,open ettercap -C -i <iface> 2>&1 | grep etter.conf
 if [ $ETTERCAP_OK -eq 1 ]; then
 	REAL_CONF="/usr/local/etc/ettercap/etter.conf"
 	if [ -f "$REAL_CONF" ]; then
@@ -167,13 +150,6 @@ if [ $ETTERCAP_OK -eq 1 ]; then
 		mkdir -p /etc/ettercap
 		ln -sf "$REAL_CONF" /etc/ettercap/etter.conf
 
-		# The upstream source tree's etter.conf ships with
-		# connection_buffer unset/0, which disables retroactive
-		# viewing in View > Connections for anything already closed
-		# by the time you open it (TX/RX counters still show real
-		# bytes, but the content pane is empty). A normal apt
-		# package's conffile ships with a sane default already; set
-		# one here so building from source behaves the same way.
 		if grep -q "^connection_buffer" "$REAL_CONF"; then
 			sed -i 's/^connection_buffer.*/connection_buffer = 65536/' "$REAL_CONF"
 		elif grep -q "^#.*connection_buffer" "$REAL_CONF"; then

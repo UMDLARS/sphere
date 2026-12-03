@@ -37,11 +37,6 @@ fi
 # cd into the lab directory
 pushd $THISLAB
 
-# Stop systemd's periodic apt-daily/apt-daily-upgrade timers and
-# unattended-upgrades before installing anything. On a freshly
-# booted box these fire repeatedly and re-grab the dpkg lock
-# throughout a long provisioning script - this is the same issue
-# that was silently breaking package installs on eve.
 sudo systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service &>> $ILOG
 sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer &>> $ILOG
 
@@ -63,30 +58,10 @@ $APT install apache2 elinks links wget netcat-traditional nmap curl net-tools ps
 sudo a2dismod -f deflate
 sudo /etc/init.d/apache2 restart &>> $ILOG
 
-# Disable segmentation offload (GSO/TSO/GRO/LRO) on the 10.x lab
-# interface. On virtio-backed NICs the kernel builds oversized
-# "superpackets" before the driver splits them to real MTU size.
-# When one of these crosses the virtual switch while eve is
-# ARP-poisoning the link, eve's relay fails to re-inject it
-# ("SEND L3 ERROR ... Message too long") and silently drops it.
-# Disabling offload at the source (alice/bob) prevents the
-# oversized packet from ever being generated in the first place.
-# Interface name can change between swap-ins, so detect it by its
-# 10.x address rather than hardcoding a name.
 LAB_IFACE=$(ip -4 -o addr show | awk '$4 ~ /^10\./ {print $2}' | head -1)
 if [ -n "$LAB_IFACE" ]
 then
 	echo "Disabling NIC offload (tso/gso/gro/lro) on $LAB_IFACE..." &>> $ILOG
-	# tx/rx off disables checksum offload (tx-checksumming/rx-checksumming)
-	# - a SEPARATE NIC feature from tso/gso/gro/lro. Without this, the
-	# NIC leaves a placeholder checksum for hardware to fill in at
-	# send time; ettercap's relay captures and re-injects that
-	# placeholder as-is, producing packets that look fine in tcpdump
-	# but get silently dropped by the real destination's checksum
-	# validation - symptom: SYN/SYN-ACK visibly relayed in both
-	# directions (confirmed via tcpdump) but the handshake never
-	# completes. Some virtio NICs reject "rx off"; that's fine,
-	# harmless, "tx off" alone still helps.
 	sudo ethtool -K "$LAB_IFACE" tso off gso off gro off lro off tx off rx off &>> $ILOG
 else
 	echo "WARNING: could not auto-detect the 10.x lab interface - skipped the ethtool offload fix, do it by hand: sudo ethtool -K <iface> tso off gso off gro off lro off tx off rx off" &>> $ILOG
