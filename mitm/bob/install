@@ -99,6 +99,18 @@ cp $THISLAB/scripts/apache2.conf /etc/apache2/apache2.conf
 a2enmod cgi
 service apache2 restart
 
+# allow apache2 to write to /usr/lib/cgi-bin
+OVERRIDE="/etc/systemd/system/apache2.service.d/override.conf"
+
+echo "setting up apache override..." &>> $ILOG
+mkdir -p /etc/systemd/system/apache2.service.d/ &>> $ILOG
+echo "[Service]" >> $OVERRIDE
+echo "ReadWritePaths=/usr/lib/cgi-bin" >> $OVERRIDE
+cat $OVERRIDE $>> $ILOG
+
+systemctl daemon-reload
+service apache2 restart
+
 # copy and start the movie reader scripts
 pushd /usr/local/bin
 for i in a2start.sh a1start.sh; do
